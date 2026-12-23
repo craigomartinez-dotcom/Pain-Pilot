@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PainPilot</title>
+<meta name="claude:search" content="A pain flare-up diary. Tap to record a flare-up with a 1 to 10 pain score and what you were doing, then export the entries as a PDF table. Large buttons, simple phone layout.">
+<style>
+:root{--bg:#f3f6f7;--card:#fff;--ink:#14272e;--mute:#556a72;--line:#c9d6da;--accent:#a62f45;--on:#fff;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a1f;--card:#18272e;--ink:#e6eff2;--mute:#9db1b9;--line:#334a54;--accent:#f08296;--on:#22080d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1a1f;--card:#18272e;--ink:#e6eff2;--mute:#9db1b9;--line:#334a54;--accent:#f08296;--on:#22080d;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:1rem}
+h1{font-size:1.4rem}h2{font-size:1.05rem;margin:1.5rem 0 .5rem}
+button,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.65rem .8rem}
+input{width:100%}button{cursor:pointer}
+button[aria-pressed="true"],.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
+button:disabled{opacity:.45}
+#start{width:100%;min-height:11rem;border-radius:2rem;font-size:1.7rem;font-weight:700}
+.scores{display:grid;grid-template-columns:repeat(5,1fr);gap:.4rem}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.5rem}
+.row{display:flex;gap:.5rem;margin-top:1rem}.row>*{flex:1}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;gap:.8rem;align-items:center;padding:.6rem 0;border-bottom:1px solid var(--line)}
+li b{font-size:1.6rem;color:var(--accent);min-width:2ch;text-align:center}
+li div{flex:1;min-width:0;overflow-wrap:anywhere}small,.note{color:var(--mute);font-size:.85rem;display:block}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>PainPilot</h1><p class="note">To navigate your pain</p>
+<h2>Your details</h2><input id="name" placeholder="Full name" autocomplete="name" aria-label="Full name" maxlength="80">
+<label class="note" for="dob">Date of birth</label><input id="dob" type="date">
+<p></p><button id="start" class="primary">I’m having a flare-up</button>
+<section id="form" hidden>
+<h2>Pain score (1 mild, 10 worst)</h2><div class="scores" id="scores"></div>
+<h2>Where is the pain? (choose any)</h2><div class="chips" id="places"></div>
+<input id="place" placeholder="More detail, e.g. left knee" maxlength="100" aria-label="Other location">
+<h2>What does it feel like? (choose any)</h2><div class="chips" id="types"></div>
+<input id="type" placeholder="Other description" maxlength="100" aria-label="Other description">
+<h2>What were you doing?</h2><div class="chips" id="chips"></div>
+<input id="other" placeholder="Or type something else" maxlength="100" aria-label="Other activity">
+<h2>When</h2><input id="when" type="datetime-local" aria-label="Date and time">
+<div class="row"><button id="cancel">Cancel</button><button id="save" class="primary" disabled>Save flare-up</button></div>
+</section>
+<p class="note" id="status" role="status">Loading your entries…</p>
+<h2>History</h2><ul id="list"></ul>
+<div class="row"><button id="pdf">Export PDF</button><button id="share" hidden>Share PDF</button></div>
+<p class="note">PainPilot records pain information entered by the patient and presents it as a report they can share. It does not diagnose, monitor or assess any condition, or recommend treatment. It is not monitored and is not for emergencies. In an emergency call 000.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let entries=[],score=0,act="",col=null,dl=null,ready=false;
+const say=t=>$("status").textContent=t;
+function toggle(box,values,pick){values.forEach(v=>{const b=document.createElement("button");b.textContent=v;b.setAttribute("aria-pressed","false");b.onclick=()=>{[...box.children].forEach(c=>c.setAttribute("aria-pressed",c===b));pick(v);check()};box.append(b)})}
+function check(){$("save").disabled=!ready||!score||!(act||$("other").value.trim())}
+toggle($("scores"),[1,2,3,4,5,6,7,8,9,10],v=>score=v);
+toggle($("chips"),["Sitting","Standing","Walking","Lifting","Exercise","Housework","Working","Driving","Sleeping","Resting"],v=>{act=v;$("other").value=""});
+$("other").oninput=()=>{act="";[...$("chips").children].forEach(c=>c.setAttribute("aria-pressed","false"));check()};
+function multi(box,values){values.forEach(v=>{const b=document.createElement("button");b.textContent=v;b.setAttribute("aria-pressed","false");b.onclick=()=>b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true");box.append(b)})}
+multi($("places"),["Head","Neck","Shoulder","Arm","Hand","Upper back","Lower back","Chest","Abdomen","Hip","Leg","Knee","Foot"]);
+multi($("types"),["Burning","Throbbing","Aching","Sharp","Stabbing","Shooting","Electric shock","Tingling","Pins and needles","Numb","Cramping","Pressure","Dull","Itching"]);
+const picked=(box,input)=>[...$(box).querySelectorAll('[aria-pressed="true"]')].map(b=>b.textContent).concat($(input).value.trim()||[]).join(", ");
+let me={name:"",dob:""};
+function showMe(){for(const k of ["name","dob"])if(document.activeElement!==$(k))$(k).value=me[k]||""}
+$("name").onchange=$("dob").onchange=async()=>{me={name:$("name").value.trim(),dob:$("dob").value};
+try{if(col)await col.doc("profile").set(me);else localStorage.setItem("flareMe",JSON.stringify(me))}catch{say("Couldn’t save your details.")}};
+const local=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,16);
+function close(){$("form").hidden=true;$("start").hidden=false;score=0;act="";$("other").value="";$("place").value="";$("type").value="";document.querySelectorAll("[aria-pressed]").forEach(b=>b.setAttribute("aria-pressed","false"));check()}
+$("start").onclick=()=>{$("when").value=local();$("form").hidden=false;$("start").hidden=true};
+$("cancel").onclick=close;
+const fmt=t=>new Date(t).toLocaleString([], {dateStyle:"medium",timeStyle:"short"});
+function render(){
+entries.sort((a,b)=>b.time.localeCompare(a.time));
+$("list").replaceChildren(...entries.map(e=>{const li=document.createElement("li"),n=document.createElement("b"),d=document.createElement("div"),s=document.createElement("small"),x=document.createElement("button");
+n.textContent=e.score;d.textContent=[e.location,e.type,e.activity].filter(Boolean).join(" · ");s.textContent=fmt(e.time);d.append(s);x.textContent="Delete";
+x.onclick=()=>{if(x.textContent==="Delete"){x.textContent="Confirm";setTimeout(()=>x.textContent="Delete",4000)}else remove(e.id)};
+li.append(n,d,x);return li}));
+if(!entries.length)$("list").textContent="No flare-ups recorded yet.";
+$("pdf").disabled=!entries.length}
+function keep(){try{localStorage.setItem("flares",JSON.stringify(entries));return true}catch{return false}}
+async function remove(id){try{if(col)await col.doc(id).delete();entries=entries.filter(e=>e.id!==id);if(!col)keep();render()}catch{say("Couldn’t delete. Try again.")}}
+$("save").onclick=async()=>{
+const e={time:$("when").value||local(),score,activity:$("other").value.trim()||act,location:picked("places","place"),type:picked("types","type")},id="f"+Date.now();
+$("save").disabled=true;
+try{if(col)await col.doc(id).set(e);entries=entries.filter(x=>x.id!==id).concat({id,...e});
+say(col||keep()?"Saved.":"Couldn’t store this entry. It will be lost when you close the page.");close();render()}
+catch{say("Couldn’t save. Try again.");check()}};
+function makePdf(){
+if(!me.name||!me.dob){say("Add your name and date of birth before exporting.");$("name").scrollIntoView();return null}
+const doc=new jspdf.jsPDF({orientation:"landscape"});
+doc.text("PainPilot flare-up report",14,16);doc.setFontSize(11);
+doc.text("Name: "+me.name+"    Date of birth: "+me.dob.split("-").reverse().join("/"),14,23);
+const top=list=>{const n={};list.forEach(v=>v&&(n[v]=(n[v]||0)+1));return Object.entries(n).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([v,c])=>v+" ("+c+")").join(", ")||"Not recorded"};
+const scores=entries.map(e=>e.score).sort((a,b)=>a-b),m=scores.length>>1,median=scores.length%2?scores[m]:(scores[m-1]+scores[m])/2;
+doc.autoTable({startY:28,theme:"grid",head:[["Summary",""]],body:[["Period",fmt(entries[entries.length-1].time)+" to "+fmt(entries[0].time)],["Flare-ups recorded",String(entries.length)],["Typical (median) score",String(median)],["Worst score",String(scores[scores.length-1])],["Most common locations",top(entries.flatMap(e=>(e.location||"").split(", ")))],["Most common descriptions",top(entries.flatMap(e=>(e.type||"").split(", ")))],["Most common activities",top(entries.map(e=>e.activity))]],columnStyles:{0:{cellWidth:60,fontStyle:"bold"}}});
+doc.autoTable({startY:doc.lastAutoTable.finalY+8,head:[["Date and time","Score (1–10)","Location","Description","Activity"]],body:entries.map(e=>[fmt(e.time),String(e.score),e.location||"",e.type||"",e.activity]),columnStyles:{0:{cellWidth:40},1:{cellWidth:22},2:{cellWidth:65},3:{cellWidth:75}}});
+return{doc,filename:"painpilot-"+local().slice(0,10)+".pdf"}}
+$("pdf").onclick=async()=>{
+try{const p=makePdf();if(!p)return;if(dl)await dl.save({filename:p.filename,data:p.doc.output("blob")});else p.doc.save(p.filename)}
+catch{say("The PDF wasn’t saved. Try Export PDF again.")}};
+try{if(!window.claude&&navigator.canShare&&navigator.canShare({files:[new File([""],"a.pdf",{type:"application/pdf"})]}))$("share").hidden=false}catch{}
+$("share").onclick=async()=>{
+try{const p=makePdf();if(p)await navigator.share({files:[new File([p.doc.output("blob")],p.filename,{type:"application/pdf"})]})}
+catch(e){if(e.name!=="AbortError")say("Couldn’t share. Use Export PDF instead.")}};
+async function init(){
+try{const c=window.claude;
+if(c){dl=await c.use("downloads");const db=await c.use("db"),user=await c.use("user");
+if(db&&user){col=db.collection("data/users/"+await user.id());
+col.onSnapshot(s=>{entries=s.docs.filter(d=>d.id!=="profile").map(d=>({id:d.id,...d.data()}));const p=s.docs.find(d=>d.id==="profile");if(p){me={...p.data()};showMe()}ready=true;say("");render();check()},()=>say("Couldn’t load your entries. Close and reopen the page."));return}}
+try{entries=JSON.parse(localStorage.getItem("flares"))||[]}catch{}
+try{me=JSON.parse(localStorage.getItem("flareMe"))||me}catch{}showMe();
+ready=true;say("Entries are saved on this device only.");render();check()}
+catch{say("Couldn’t load your entries. Close and reopen the page.")}}
+render();init();
+</script></body></html>
